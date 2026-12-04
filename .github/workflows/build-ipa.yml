@@ -1,0 +1,82 @@
+name: Build Dataly IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  core-tests:
+    name: Core Foundation Tests (swiftc)
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compile and run App/Core tests with swiftc
+        run: |
+          swiftc -parse-as-library -O App/Core/*.swift Tests/CoreTests.swift -o /tmp/dataly_core_tests
+          /tmp/dataly_core_tests
+
+  build-ipa:
+    name: Build Unsigned & ldid-Fakesigned Dataly.ipa
+    needs: core-tests
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen and ldid
+        run: |
+          brew update
+          brew install xcodegen ldid
+
+      - name: Generate Xcode project via XcodeGen
+        run: |
+          xcodegen generate
+
+      - name: Build unsigned Release iOS app
+        run: |
+          xcodebuild \
+            -project Dataly.xcodeproj \
+            -scheme Dataly \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            clean build
+
+      - name: Fakesign with ldid and package Dataly.ipa
+        run: |
+          rm -rf Payload Dataly.ipa
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Dataly.app Payload/Dataly.app
+
+          rm -rf Payload/Dataly.app/_CodeSignature
+          rm -rf Payload/Dataly.app/PlugIns/DatalyWidget.appex/_CodeSignature
+
+          ldid -SWidgetExtension/Resources/DatalyWidget.entitlements Payload/Dataly.app/PlugIns/DatalyWidget.appex/DatalyWidget
+          ldid -SApp/Resources/Dataly.entitlements Payload/Dataly.app/Dataly
+
+          echo "=== Verifying Widget Entitlements ==="
+          ldid -e Payload/Dataly.app/PlugIns/DatalyWidget.appex/DatalyWidget
+          ldid -e Payload/Dataly.app/PlugIns/DatalyWidget.appex/DatalyWidget | grep -q "group.com.vntm.datatracker"
+
+          echo "=== Verifying App Entitlements ==="
+          ldid -e Payload/Dataly.app/Dataly
+          ldid -e Payload/Dataly.app/Dataly | grep -q "group.com.vntm.datatracker"
+
+          zip -qr Dataly.ipa Payload
+          ls -lh Dataly.ipa
+
+      - name: Upload Dataly.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Dataly-ipa
+          path: Dataly.ipa
+          if-no-files-found: error
