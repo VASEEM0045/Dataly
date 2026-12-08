@@ -3,6 +3,11 @@ import SwiftUI
 struct RemainingAreaChart: View {
     let summary: PlanSummary
     let accentColor: Color
+    @Environment(\.datalyPalette) private var palette
+
+    private var activePoints: [RemainingChartPoint] {
+        summary.planLimitBytes > 0 ? summary.recordedPoints : summary.consumedPoints
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -14,16 +19,16 @@ struct RemainingAreaChart: View {
             let bottomPadding: CGFloat = 18
             let plotHeight = max(40, height - topPadding - bottomPadding)
 
+            let points = activePoints
             let maxGBInData = max(
-                Double(summary.planLimitBytes) / DataUnits.bytesPerGB,
-                summary.recordedPoints.map(\.remainingGB).max() ?? 0
+                summary.planLimitBytes > 0 ? Double(summary.planLimitBytes) / DataUnits.bytesPerGB : 1.0,
+                points.map(\.remainingGB).max() ?? 0
             )
             let scale = DataUnits.niceGBScale(maxGB: maxGBInData, targetSteps: 3)
             let ceilingGB = max(1, scale.ceilingGB)
             let totalDays = max(1, summary.cycleWindow.totalDays)
 
             ZStack(alignment: .topLeading) {
-                // Horizontal dashed gridlines & right-aligned GB labels
                 ForEach(scale.ticksGB, id: \.self) { tick in
                     let y = yPosition(gb: tick, ceilingGB: ceilingGB, topPadding: topPadding, plotHeight: plotHeight)
                     Path { path in
@@ -31,32 +36,30 @@ struct RemainingAreaChart: View {
                         path.addLine(to: CGPoint(x: plotWidth, y: y))
                     }
                     .stroke(style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                    .foregroundColor(DatalyTheme.gridLine)
+                    .foregroundColor(palette.gridLine)
 
                     Text(DataUnits.formatGB(tick).combined)
                         .font(.system(size: 11, weight: .medium, design: .rounded))
-                        .foregroundColor(DatalyTheme.secondaryText)
+                        .foregroundColor(palette.secondaryText)
                         .frame(width: rightAxisWidth - 6, alignment: .trailing)
                         .position(x: plotWidth + (rightAxisWidth / 2), y: y)
                 }
 
-                // Baseline 0 GB line
                 let zeroY = topPadding + plotHeight
                 Path { path in
                     path.move(to: CGPoint(x: 0, y: zeroY))
                     path.addLine(to: CGPoint(x: plotWidth, y: zeroY))
                 }
-                .stroke(DatalyTheme.gridLine, lineWidth: 1)
+                .stroke(palette.gridLine, lineWidth: 1)
 
-                if summary.recordedPoints.count >= 1 {
-                    let coords = summary.recordedPoints.map { point in
+                if points.count >= 1 {
+                    let coords = points.map { point in
                         CGPoint(
                             x: xPosition(dayIndex: point.dayIndex, totalDays: totalDays, plotWidth: plotWidth),
                             y: yPosition(gb: point.remainingGB, ceilingGB: ceilingGB, topPadding: topPadding, plotHeight: plotHeight)
                         )
                     }
 
-                    // Soft vertical gradient fill under recorded curve
                     if coords.count >= 2 {
                         Path { path in
                             path.move(to: CGPoint(x: coords[0].x, y: zeroY))
@@ -77,7 +80,6 @@ struct RemainingAreaChart: View {
                             )
                         )
 
-                        // Recorded solid curve
                         Path { path in
                             path.move(to: coords[0])
                             for pt in coords.dropFirst() {
@@ -87,8 +89,7 @@ struct RemainingAreaChart: View {
                         .stroke(accentColor, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
                     }
 
-                    // Dashed estimated forecast extension to reset
-                    if let lastRecorded = coords.last, let estEnd = summary.estimatedEndPoint {
+                    if summary.planLimitBytes > 0, let lastRecorded = coords.last, let estEnd = summary.estimatedEndPoint {
                         let endPt = CGPoint(
                             x: plotWidth,
                             y: yPosition(gb: estEnd.remainingGB, ceilingGB: ceilingGB, topPadding: topPadding, plotHeight: plotHeight)
@@ -100,9 +101,8 @@ struct RemainingAreaChart: View {
                         }
                         .stroke(accentColor.opacity(0.85), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [4, 4]))
 
-                        // Open/ring endpoint dot at reset
                         Circle()
-                            .fill(DatalyTheme.background)
+                            .fill(palette.background)
                             .frame(width: 8, height: 8)
                             .overlay(
                                 Circle()
@@ -111,14 +111,13 @@ struct RemainingAreaChart: View {
                             .position(endPt)
                     }
 
-                    // Current active point dot
                     if let currentPt = coords.last {
                         Circle()
                             .fill(accentColor)
                             .frame(width: 9, height: 9)
                             .overlay(
                                 Circle()
-                                    .stroke(DatalyTheme.background, lineWidth: 2)
+                                    .stroke(palette.background, lineWidth: 2)
                             )
                             .position(currentPt)
                     }

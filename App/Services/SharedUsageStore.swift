@@ -64,6 +64,17 @@ public final class SharedUsageStore {
         }
     }
 
+    @discardableResult
+    public func restoreState(_ restored: PersistedUsageState) -> PersistedUsageState {
+        let sample = InterfaceSampler.captureSample(at: Date())
+        return queue.sync {
+            var next = BackupCodec.sanitizedForRestore(restored)
+            DeltaAccumulator.apply(sample: sample, to: &next)
+            writeLocked(next)
+            return next
+        }
+    }
+
     private func readLocked() -> PersistedUsageState {
         let url = stateFileURL
         guard FileManager.default.fileExists(atPath: url.path) else {

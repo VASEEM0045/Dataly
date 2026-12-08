@@ -68,31 +68,29 @@ struct RemainingWidgetView: View {
 
     private var smallView: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Remains")
+            Text(entry.planSummary.planLimitBytes > 0 ? "Remains" : "Consumed")
                 .font(.system(size: 12, weight: .semibold, design: .rounded))
                 .foregroundColor(.secondary)
 
-            if entry.planSummary.planLimitBytes > 0 {
-                let rem = DataUnits.format(entry.planSummary.remainingBytes)
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text(rem.number)
-                        .font(.system(size: 28, weight: .bold, design: .rounded))
-                    Text(rem.unit)
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
-                }
-            } else {
-                Text("No Cap")
-                    .font(.system(size: 22, weight: .bold, design: .rounded))
+            let heroBytes = entry.planSummary.planLimitBytes > 0
+                ? entry.planSummary.remainingBytes
+                : entry.planSummary.totalCellularBytes
+            let formatted = DataUnits.format(heroBytes)
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(formatted.number)
+                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                Text(formatted.unit)
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
             }
 
             HStack(spacing: 6) {
-                Text(entry.planSummary.planLimitBytes > 0 ? "\(entry.planSummary.remainingPercent)%" : "--")
+                Text(entry.planSummary.planLimitBytes > 0 ? "\(entry.planSummary.remainingPercent)%" : "Unl.")
                     .font(.system(size: 11, weight: .medium, design: .rounded))
                     .foregroundColor(.secondary)
 
                 GeometryReader { geo in
                     let w = geo.size.width
-                    let fill = w * CGFloat(entry.planSummary.remainingFraction)
+                    let fill = entry.planSummary.planLimitBytes > 0 ? w * CGFloat(entry.planSummary.remainingFraction) : w
                     ZStack(alignment: .leading) {
                         Capsule().fill(Color(.systemGray5))
                         Capsule().fill(green).frame(width: max(fill > 0 ? 6 : 0, fill))
@@ -120,7 +118,7 @@ struct RemainingWidgetView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Remains")
+                    Text(entry.planSummary.planLimitBytes > 0 ? "Remains" : "Consumed")
                         .font(.system(size: 12, weight: .semibold, design: .rounded))
                         .foregroundColor(.secondary)
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -134,8 +132,14 @@ struct RemainingWidgetView: View {
                                 .font(.system(size: 12, weight: .medium, design: .rounded))
                                 .foregroundColor(.secondary)
                         } else {
-                            Text("No monthly cap")
-                                .font(.system(size: 20, weight: .bold, design: .rounded))
+                            let used = DataUnits.format(entry.planSummary.totalCellularBytes)
+                            Text(used.number)
+                                .font(.system(size: 26, weight: .bold, design: .rounded))
+                            Text(used.unit)
+                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                            Text("Unlimited")
+                                .font(.system(size: 12, weight: .medium, design: .rounded))
+                                .foregroundColor(.secondary)
                         }
                     }
                 }

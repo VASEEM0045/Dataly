@@ -11,6 +11,8 @@ public final class UsageTrackerEngine: ObservableObject {
     @Published public private(set) var planSummary: PlanSummary
     @Published public private(set) var todaySummary: RangeSummary
     @Published public private(set) var monthSummary: RangeSummary
+    @Published public private(set) var projectionSummary: ProjectionSummary
+    @Published public private(set) var advancedAnalytics: AdvancedAnalyticsSummary
     @Published public private(set) var lastUpdated: Date = Date()
 
     private let store: SharedUsageStore
@@ -24,6 +26,8 @@ public final class UsageTrackerEngine: ObservableObject {
         self.planSummary = UsageAnalytics.planSummary(for: initial, referenceDate: now)
         self.todaySummary = UsageAnalytics.rangeSummary(for: initial, range: .today, referenceDate: now)
         self.monthSummary = UsageAnalytics.rangeSummary(for: initial, range: .thisMonth, referenceDate: now)
+        self.projectionSummary = UsageAnalytics.projectionSummary(for: initial, referenceDate: now)
+        self.advancedAnalytics = UsageAnalytics.advancedAnalytics(for: initial, referenceDate: now)
     }
 
     public func startForegroundPolling() {
@@ -45,7 +49,7 @@ public final class UsageTrackerEngine: ObservableObject {
     public func refreshNow(reloadWidgets: Bool = true) {
         let now = Date()
         let updated = store.sampleAndUpdate(at: now)
-        applyState(updated, at: now)
+        applyStateAndCheckNotifications(updated, at: now)
         if reloadWidgets {
             WidgetCenter.shared.reloadAllTimelines()
         }
@@ -80,7 +84,47 @@ public final class UsageTrackerEngine: ObservableObject {
                 settings.manualOffsetCycleStartTimestamp = cycleStartTs
             }
         }
+        applyStateAndCheckNotifications(updated, at: now)
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    public func updateAppearance(_ mode: AppearanceMode) {
+        let now = Date()
+        let updated = store.updateSettings { settings in
+            settings.appearanceMode = mode
+        }
         applyState(updated, at: now)
+    }
+
+    public func updateTheme(_ theme: AppThemeStyle) {
+        let now = Date()
+        let updated = store.updateSettings { settings in
+            settings.themeStyle = theme
+        }
+        applyState(updated, at: now)
+    }
+
+    public func updateNotifications(_ notifications: NotificationPreferences) {
+        let now = Date()
+        let updated = store.updateSettings { settings in
+            settings.notifications = notifications
+        }
+        applyStateAndCheckNotifications(updated, at: now)
+    }
+
+    public func exportBackupJSON() throws -> Data {
+        try BackupCodec.encodeJSON(state: state, at: Date())
+    }
+
+    public func exportUsageCSV() -> String {
+        BackupCodec.exportCSV(state: state)
+    }
+
+    public func restoreBackup(from data: Data) throws {
+        let decoded = try BackupCodec.decodeJSON(from: data)
+        let now = Date()
+        let restored = store.restoreState(decoded)
+        applyState(restored, at: now)
         WidgetCenter.shared.reloadAllTimelines()
     }
 
@@ -91,11 +135,32 @@ public final class UsageTrackerEngine: ObservableObject {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
+    private func applyStateAndCheckNotifications(_ newState: PersistedUsageState, at date: Date) {
+        var working = newState
+        let plan = UsageAnalytics.planSummary(for: working, referenceDate: date)
+        let today = UsageAnalytics.rangeSummary(for: working, range: .today, referenceDate: date)
+        if LocalNotificationManager.evaluateAndNotifyIfNeeded(
+            state: &working,
+            planSummary: plan,
+            todaySummary: today,
+            referenceDate: date
+        ) {
+            let finalState = store.updateSettings { settings in
+                settings.notifications = working.settings.notifications
+            }
+            applyState(finalState, at: date)
+        } else {
+            applyState(working, at: date)
+        }
+    }
+
     private func applyState(_ newState: PersistedUsageState, at date: Date) {
         self.state = newState
         self.planSummary = UsageAnalytics.planSummary(for: newState, referenceDate: date)
         self.todaySummary = UsageAnalytics.rangeSummary(for: newState, range: .today, referenceDate: date)
         self.monthSummary = UsageAnalytics.rangeSummary(for: newState, range: .thisMonth, referenceDate: date)
+        self.projectionSummary = UsageAnalytics.projectionSummary(for: newState, referenceDate: date)
+        self.advancedAnalytics = UsageAnalytics.advancedAnalytics(for: newState, referenceDate: date)
         self.lastUpdated = date
     }
 
@@ -123,7 +188,20 @@ public final class UsageTrackerEngine: ObservableObject {
             task.setTaskCompleted(success: false)
         }
         DispatchQueue.global(qos: .utility).async {
-            _ = SharedUsageStore.shared.sampleAndUpdate(at: Date())
+            let now = Date()
+            var updated = SharedUsageStore.shared.sampleAndUpdate(at: now)
+            let plan = UsageAnalytics.planSummary(for: updated, referenceDate: now)
+            let today = UsageAnalytics.rangeSummary(for: updated, range: .today, referenceDate: now)
+            if LocalNotificationManager.evaluateAndNotifyIfNeeded(
+                state: &updated,
+                planSummary: plan,
+                todaySummary: today,
+                referenceDate: now
+            ) {
+                SharedUsageStore.shared.updateSettings { settings in
+                    settings.notifications = updated.settings.notifications
+                }
+            }
             WidgetCenter.shared.reloadAllTimelines()
             task.setTaskCompleted(success: true)
         }

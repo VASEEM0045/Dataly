@@ -1,135 +1,154 @@
 import SwiftUI
 
 struct UsageView: View {
+    let fixedFilter: UsageFilter // .cellular for Cellular tab, .wifi for Wi-Fi tab
     let range: UsageRange
-    @Binding var filter: UsageFilter
     @Binding var selectedBarId: Int?
     let summary: RangeSummary
+    let analytics: AdvancedAnalyticsSummary
     let sinceBootCellularBytes: UInt64
     let sinceBootWifiBytes: UInt64
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            heroSection
-            coverageBarSection
-            chartSection
-            footerStatus
+    @Environment(\.datalyPalette) private var palette
+    @State private var chartStyle: ChartDisplayStyle = .bars
+
+    private var activeAccent: Color {
+        switch fixedFilter {
+        case .cellular: return palette.cellularAccent
+        case .wifi: return palette.wifiAccent
+        case .all: return palette.projectionAccent
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 16)
+    }
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 14) {
+                heroSection
+                coverageBarSection
+                chartSection
+                footerStatus
+                AdvancedAnalyticsPanel(analytics: analytics, defaultFilter: fixedFilter)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 20)
+        }
     }
 
     private var heroSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(usageSubtitle)
+                Text(subtitleText)
                     .font(.system(size: 14, weight: .medium, design: .rounded))
-                    .foregroundColor(DatalyTheme.secondaryText)
+                    .foregroundColor(palette.secondaryText)
 
                 Spacer()
 
-                filterSwitcher
+                chartStyleSwitcher
             }
 
-            let formatted = DataUnits.format(summary.bytes(for: filter))
+            let formatted = DataUnits.format(summary.bytes(for: fixedFilter))
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(formatted.number)
                     .font(.system(size: 46, weight: .bold, design: .rounded))
-                    .foregroundColor(DatalyTheme.primaryText)
+                    .foregroundColor(palette.primaryText)
                 Text(formatted.unit)
                     .font(.system(size: 20, weight: .semibold, design: .rounded))
-                    .foregroundColor(DatalyTheme.primaryText)
+                    .foregroundColor(palette.primaryText)
             }
         }
     }
 
-    private var usageSubtitle: String {
-        switch filter {
-        case .all: return "Usage"
-        case .cellular: return "Mobile usage"
-        case .wifi: return "Wi-Fi usage"
+    private var subtitleText: String {
+        let period = range == .today ? "Today" : "This Month"
+        switch fixedFilter {
+        case .cellular: return "Cellular · \(period)"
+        case .wifi: return "Wi-Fi · \(period)"
+        case .all: return "Total Usage · \(period)"
         }
     }
 
-    private var filterSwitcher: some View {
+    private var chartStyleSwitcher: some View {
         HStack(spacing: 2) {
-            ForEach(UsageFilter.allCases, id: \.self) { option in
+            ForEach(ChartDisplayStyle.allCases, id: \.self) { style in
                 Button {
                     selectedBarId = nil
-                    filter = option
+                    chartStyle = style
                 } label: {
-                    Text(option.title)
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .foregroundColor(filter == option ? DatalyTheme.primaryText : DatalyTheme.secondaryText)
+                    Text(style.title)
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundColor(chartStyle == style ? palette.primaryText : palette.secondaryText)
                         .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
+                        .padding(.vertical, 4)
                         .background(
                             Capsule()
-                                .fill(filter == option ? DatalyTheme.background : Color.clear)
+                                .fill(chartStyle == style ? palette.background : Color.clear)
                         )
                 }
             }
         }
-        .padding(3)
-        .background(
-            Capsule()
-                .fill(DatalyTheme.pillSurface)
-        )
+        .padding(2)
+        .background(Capsule().fill(palette.pillSurface))
     }
 
     private var coverageBarSection: some View {
         VStack(spacing: 8) {
             GeometryReader { geo in
                 let width = geo.size.width
-                let wifiFraction = summary.totalBytes > 0 ? CGFloat(summary.wifiCoverageFraction) : 0
-                let wifiWidth = width * wifiFraction
+                let shareFraction: CGFloat = {
+                    guard summary.totalBytes > 0 else { return 0 }
+                    return CGFloat(Double(summary.bytes(for: fixedFilter)) / Double(summary.totalBytes))
+                }()
+                let activeW = width * shareFraction
 
                 ZStack(alignment: .leading) {
-                    if summary.totalBytes == 0 {
+                    Capsule()
+                        .fill(palette.trackBackground)
+                        .frame(height: 12)
+
+                    if summary.totalBytes > 0 {
                         Capsule()
-                            .fill(DatalyTheme.trackBackground)
-                            .frame(height: 12)
-                    } else {
-                        HStack(spacing: 0) {
-                            if wifiWidth > 0 {
-                                Rectangle()
-                                    .fill(DatalyTheme.wifiBlue)
-                                    .frame(width: wifiWidth, height: 12)
-                            }
-                            if width - wifiWidth > 0 {
-                                Rectangle()
-                                    .fill(DatalyTheme.cellularGreen)
-                                    .frame(width: max(0, width - wifiWidth), height: 12)
-                            }
-                        }
-                        .clipShape(Capsule())
+                            .fill(activeAccent)
+                            .frame(width: max(activeW > 0 ? 12 : 0, activeW), height: 12)
                     }
                 }
             }
             .frame(height: 12)
 
             HStack {
-                Text("\(summary.wifiCoveragePercent)%")
+                let sharePct = summary.totalBytes > 0
+                    ? Int((Double(summary.bytes(for: fixedFilter)) / Double(summary.totalBytes) * 100.0).rounded())
+                    : 0
+                Text("\(sharePct)% of total traffic")
                     .font(.system(size: 13, weight: .medium, design: .rounded))
-                    .foregroundColor(DatalyTheme.secondaryText)
+                    .foregroundColor(palette.secondaryText)
 
                 Spacer()
 
-                Text("covered by Wi-Fi")
+                Text("\(summary.wifiCoveragePercent)% covered by Wi-Fi")
                     .font(.system(size: 13, weight: .medium, design: .rounded))
-                    .foregroundColor(DatalyTheme.secondaryText)
+                    .foregroundColor(palette.secondaryText)
             }
         }
     }
 
-    @ViewBuilder
     private var chartSection: some View {
-        UsageBarChart(
-            bars: summary.bars,
-            filter: filter,
-            selectedBarId: $selectedBarId
-        )
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        Group {
+            switch chartStyle {
+            case .bars:
+                UsageBarChart(
+                    bars: summary.bars,
+                    filter: fixedFilter,
+                    selectedBarId: $selectedBarId
+                )
+            case .graph:
+                UsageLineAreaChart(
+                    bars: summary.bars,
+                    filter: fixedFilter,
+                    selectedBarId: $selectedBarId
+                )
+            }
+        }
+        .frame(height: 260)
         .padding(.top, 4)
     }
 
@@ -138,40 +157,42 @@ struct UsageView: View {
             HStack(spacing: 12) {
                 HStack(spacing: 5) {
                     Circle()
-                        .fill(DatalyTheme.cellularGreen)
+                        .fill(palette.cellularAccent)
                         .frame(width: 7, height: 7)
                     Text("Mobile \(DataUnits.format(summary.cellularBytes).combined)")
                         .font(.system(size: 12, weight: .medium, design: .rounded))
-                        .foregroundColor(DatalyTheme.secondaryText)
+                        .foregroundColor(palette.secondaryText)
                 }
 
                 HStack(spacing: 5) {
                     Circle()
-                        .fill(DatalyTheme.wifiBlue)
+                        .fill(palette.wifiAccent)
                         .frame(width: 7, height: 7)
                     Text("Wi-Fi \(DataUnits.format(summary.wifiBytes).combined)")
                         .font(.system(size: 12, weight: .medium, design: .rounded))
-                        .foregroundColor(DatalyTheme.secondaryText)
+                        .foregroundColor(palette.secondaryText)
                 }
 
                 Spacer()
             }
 
-            Text("Since reboot · Mobile \(DataUnits.format(sinceBootCellularBytes).combined) · Wi-Fi \(DataUnits.format(sinceBootWifiBytes).combined)")
+            let bootBytes = fixedFilter == .cellular ? sinceBootCellularBytes : sinceBootWifiBytes
+            let bootLabel = fixedFilter == .cellular ? "Mobile" : "Wi-Fi"
+            Text("OS counter since reboot (\(bootLabel)): \(DataUnits.format(bootBytes).combined)")
                 .font(.system(size: 11, weight: .regular, design: .rounded))
-                .foregroundColor(DatalyTheme.secondaryText)
+                .foregroundColor(palette.secondaryText)
 
             if summary.hasCatchUpGaps {
                 Text("Note: Some intervals include catch-up totals recorded when Dataly next woke.")
                     .font(.system(size: 11, weight: .regular, design: .rounded))
-                    .foregroundColor(DatalyTheme.secondaryText)
+                    .foregroundColor(palette.secondaryText)
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(DatalyTheme.pillSurface)
+                .fill(palette.pillSurface)
         )
     }
 }

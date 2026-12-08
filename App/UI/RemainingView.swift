@@ -3,64 +3,77 @@ import SwiftUI
 struct RemainingView: View {
     let summary: PlanSummary
     let settings: PlanSettings
-    let onOpenSettings: () -> Void
+    let analytics: AdvancedAnalyticsSummary
+    let onOpenPlanSetup: () -> Void
+
+    @Environment(\.datalyPalette) private var palette
+    @State private var chartStyle: ChartDisplayStyle = .graph
+    @State private var selectedBarId: Int? = nil
 
     private var accentColor: Color {
         switch summary.forecast {
         case .overPace:
-            return DatalyTheme.warningAmber
+            return palette.warningAccent
         case .noPlanConfigured, .insufficientData, .onTrack:
-            return DatalyTheme.cellularGreen
+            return palette.cellularAccent
         }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            heroSection
-            progressBarSection
-            chartSection
-            forecastBanner
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 14) {
+                heroSection
+                progressBarSection
+                chartCard
+                forecastBanner
+                AdvancedAnalyticsPanel(analytics: analytics, defaultFilter: .cellular)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 20)
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 16)
     }
 
     private var heroSection: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Remaining")
+            Text(summary.planLimitBytes > 0 ? "Remaining Data" : "Consumed (Unlimited)")
                 .font(.system(size: 14, weight: .medium, design: .rounded))
-                .foregroundColor(DatalyTheme.secondaryText)
+                .foregroundColor(palette.secondaryText)
 
             HStack(alignment: .firstTextBaseline) {
-                if summary.planLimitBytes > 0 {
-                    let formatted = DataUnits.format(summary.remainingBytes)
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text(formatted.number)
-                            .font(.system(size: 46, weight: .bold, design: .rounded))
-                            .foregroundColor(DatalyTheme.primaryText)
-                        Text(formatted.unit)
-                            .font(.system(size: 20, weight: .semibold, design: .rounded))
-                            .foregroundColor(DatalyTheme.primaryText)
-                    }
-                } else {
-                    Button(action: onOpenSettings) {
-                        Text("Set Plan Cap")
-                            .font(.system(size: 32, weight: .bold, design: .rounded))
-                            .foregroundColor(DatalyTheme.cellularGreen)
-                    }
+                let heroBytes = summary.planLimitBytes > 0 ? summary.remainingBytes : summary.totalCellularBytes
+                let formatted = DataUnits.format(heroBytes)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(formatted.number)
+                        .font(.system(size: 46, weight: .bold, design: .rounded))
+                        .foregroundColor(palette.primaryText)
+                    Text(formatted.unit)
+                        .font(.system(size: 20, weight: .semibold, design: .rounded))
+                        .foregroundColor(palette.primaryText)
                 }
 
                 Spacer()
 
-                Button(action: onOpenSettings) {
+                Button(action: onOpenPlanSetup) {
                     if summary.planLimitBytes > 0 {
-                        Text("Plan \(DataUnits.formatGB(settings.planLimitGB).combined)")
-                            .font(.system(size: 14, weight: .medium, design: .rounded))
-                            .foregroundColor(DatalyTheme.secondaryText)
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text("Plan \(DataUnits.formatGB(settings.planLimitGB).combined)")
+                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                .foregroundColor(palette.secondaryText)
+                            Text("Used \(DataUnits.format(summary.totalCellularBytes).combined)")
+                                .font(.system(size: 11, weight: .medium, design: .rounded))
+                                .foregroundColor(palette.secondaryText)
+                        }
                     } else {
-                        Text("Configure")
-                            .font(.system(size: 14, weight: .medium, design: .rounded))
-                            .foregroundColor(DatalyTheme.cellularGreen)
+                        HStack(spacing: 4) {
+                            Image(systemName: "plus.circle.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                            Text("Add Data Plan")
+                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        }
+                        .foregroundColor(palette.cellularAccent)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(palette.pillSurface))
                     }
                 }
             }
@@ -71,12 +84,13 @@ struct RemainingView: View {
         VStack(spacing: 8) {
             GeometryReader { geo in
                 let width = geo.size.width
-                let fillWidth = max(0, min(width, width * CGFloat(summary.remainingFraction)))
+                let fillFraction = summary.planLimitBytes > 0 ? summary.remainingFraction : 1.0
+                let fillWidth = max(0, min(width, width * CGFloat(fillFraction)))
                 let paceX = max(2, min(width - 2, width * CGFloat(summary.expectedRemainingFraction)))
 
                 ZStack(alignment: .leading) {
                     Capsule()
-                        .fill(DatalyTheme.trackBackground)
+                        .fill(palette.trackBackground)
                         .frame(height: 12)
 
                     if summary.planLimitBytes > 0 {
@@ -93,48 +107,86 @@ struct RemainingView: View {
                             )
                             .frame(width: max(fillWidth > 0 ? 12 : 0, fillWidth), height: 12)
 
-                        // Vertical expected-pace marker
                         RoundedRectangle(cornerRadius: 1)
-                            .fill(DatalyTheme.primaryText.opacity(0.45))
+                            .fill(palette.primaryText.opacity(0.45))
                             .frame(width: 2, height: 18)
                             .position(x: paceX, y: 6)
+                    } else {
+                        Capsule()
+                            .fill(palette.cellularAccent.opacity(0.45))
+                            .frame(width: width, height: 12)
                     }
                 }
             }
             .frame(height: 14)
 
             HStack {
-                Text(summary.planLimitBytes > 0 ? "\(summary.remainingPercent)%" : "Unlimited")
+                Text(summary.planLimitBytes > 0 ? "\(summary.remainingPercent)% left" : "Unlimited")
                     .font(.system(size: 13, weight: .medium, design: .rounded))
-                    .foregroundColor(DatalyTheme.secondaryText)
+                    .foregroundColor(palette.secondaryText)
 
                 Spacer()
 
                 Text(summary.cycleWindow.resetSummaryText)
                     .font(.system(size: 13, weight: .medium, design: .rounded))
-                    .foregroundColor(DatalyTheme.secondaryText)
+                    .foregroundColor(palette.secondaryText)
             }
         }
     }
 
-    @ViewBuilder
-    private var chartSection: some View {
-        if summary.planLimitBytes > 0 {
-            RemainingAreaChart(summary: summary, accentColor: accentColor)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.top, 8)
-        } else {
-            VStack(spacing: 10) {
-                Image(systemName: "antenna.radiowaves.left.and.right")
-                    .font(.system(size: 30, weight: .medium))
-                    .foregroundColor(DatalyTheme.cellularGreen)
-                Text("Add your monthly cellular cap in Settings to track remaining data and pace.")
-                    .font(.system(size: 14, weight: .medium, design: .rounded))
-                    .foregroundColor(DatalyTheme.secondaryText)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 24)
+    private var chartCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(chartTitle)
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundColor(palette.secondaryText)
+
+                Spacer()
+
+                HStack(spacing: 2) {
+                    ForEach(ChartDisplayStyle.allCases, id: \.self) { style in
+                        Button {
+                            selectedBarId = nil
+                            chartStyle = style
+                        } label: {
+                            Text(style.title)
+                                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                .foregroundColor(chartStyle == style ? palette.primaryText : palette.secondaryText)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(
+                                    Capsule()
+                                        .fill(chartStyle == style ? palette.background : Color.clear)
+                                )
+                        }
+                    }
+                }
+                .padding(2)
+                .background(Capsule().fill(palette.pillSurface))
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            Group {
+                switch chartStyle {
+                case .graph:
+                    RemainingAreaChart(summary: summary, accentColor: accentColor)
+                case .bars:
+                    UsageBarChart(
+                        bars: summary.cycleBars,
+                        filter: .cellular,
+                        selectedBarId: $selectedBarId
+                    )
+                }
+            }
+            .frame(height: 250)
+        }
+    }
+
+    private var chartTitle: String {
+        switch chartStyle {
+        case .graph:
+            return summary.planLimitBytes > 0 ? "Remaining balance curve" : "Cumulative mobile usage"
+        case .bars:
+            return "Daily mobile bars"
         }
     }
 
@@ -148,10 +200,10 @@ struct RemainingView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(statusTitle)
                         .font(.system(size: 13, weight: .semibold, design: .rounded))
-                        .foregroundColor(DatalyTheme.primaryText)
+                        .foregroundColor(palette.primaryText)
                     Text(statusSubtitle)
                         .font(.system(size: 12, weight: .regular, design: .rounded))
-                        .foregroundColor(DatalyTheme.secondaryText)
+                        .foregroundColor(palette.secondaryText)
                 }
 
                 Spacer()
@@ -160,13 +212,13 @@ struct RemainingView: View {
             .padding(.vertical, 10)
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(DatalyTheme.pillSurface)
+                    .fill(palette.pillSurface)
             )
 
             if summary.manualOffsetBytes > 0 {
                 Text("Includes \(DataUnits.format(summary.manualOffsetBytes).combined) manual starting offset for this cycle.")
                     .font(.system(size: 11, weight: .regular, design: .rounded))
-                    .foregroundColor(DatalyTheme.secondaryText)
+                    .foregroundColor(palette.secondaryText)
                     .padding(.leading, 4)
             }
         }
@@ -174,9 +226,9 @@ struct RemainingView: View {
 
     private var statusDotColor: Color {
         switch summary.forecast {
-        case .onTrack: return DatalyTheme.cellularGreen
-        case .overPace: return DatalyTheme.warningAmber
-        case .insufficientData, .noPlanConfigured: return DatalyTheme.neutralBarGray
+        case .onTrack: return palette.cellularAccent
+        case .overPace: return palette.warningAccent
+        case .insufficientData, .noPlanConfigured: return palette.neutralBarGray
         }
     }
 
@@ -185,7 +237,7 @@ struct RemainingView: View {
         case .onTrack: return "On track"
         case .overPace: return "Above pace"
         case .insufficientData: return "Collecting baseline"
-        case .noPlanConfigured: return "No monthly limit"
+        case .noPlanConfigured: return "Unlimited (No cap set)"
         }
     }
 
@@ -198,7 +250,7 @@ struct RemainingView: View {
         case .insufficientData:
             return "Estimated forecast unlocks after 24h of tracking"
         case .noPlanConfigured:
-            return "Recorded cellular this cycle: \(DataUnits.format(summary.totalCellularBytes).combined)"
+            return "Recorded mobile data this cycle: \(DataUnits.format(summary.totalCellularBytes).combined)"
         }
     }
 }

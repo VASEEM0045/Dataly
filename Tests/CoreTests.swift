@@ -184,6 +184,95 @@ private func testUsageAnalyticsAndForecast() {
     checkEqual(freshPlan.forecast, .insufficientData, "Forecast waits for 24h of data")
 }
 
+private func testProjectionsAndAdvancedAnalytics() {
+    let cal = utcCalendar()
+    var state = PersistedUsageState.empty
+    state.settings.planLimitGB = 20.0
+    state.settings.resetDay = 1
+
+    let cycleStart = makeDate(2026, 3, 1, 0, 0)
+    state.firstRecordedTimestamp = cycleStart.timeIntervalSince1970
+
+    // 4 days: 500 MB cellular + 1 GB Wi-Fi at 14:00 (Afternoon)
+    for dayOffset in 0..<4 {
+        let day = cal.date(byAdding: .day, value: dayOffset, to: cycleStart)!
+        let hr = cal.date(byAdding: .hour, value: 14, to: day)!
+        state.hourlyBuckets.append(
+            HourlyBucket(
+                hourStartTimestamp: hr.timeIntervalSince1970,
+                cellularBytes: 500_000_000,
+                wifiBytes: 1_000_000_000,
+                hasCatchUpGap: false
+            )
+        )
+    }
+
+    let refDate = makeDate(2026, 3, 5, 0, 0)
+    let proj = UsageAnalytics.projectionSummary(for: state, referenceDate: refDate, calendar: cal)
+    checkEqual(proj.activeDaysCount, 4, "4 active recorded days")
+    check(proj.hasReliableBaseline, "Baseline is reliable after 4 days")
+    checkEqual(proj.avgDailyCellularBytes, 500_000_000, "Avg daily cellular is 500 MB")
+    checkEqual(proj.avgDailyWifiBytes, 1_000_000_000, "Avg daily wifi is 1 GB")
+    checkEqual(proj.horizons.count, 4, "4 projection horizons (7d, 30d, 90d, 365d)")
+    checkEqual(proj.horizons[0].totalBytes, 1_500_000_000 * 7, "7-day total projection matches daily avg * 7")
+    if let runway = proj.estimatedDaysUntilCapHit {
+        // 18 GB left / 0.5 GB/day = 36 days
+        check(runway > 35.5 && runway < 36.5, "Estimated cap runway ~36 days")
+    } else {
+        check(false, "Expected estimatedDaysUntilCapHit")
+    }
+
+    let adv = UsageAnalytics.advancedAnalytics(for: state, referenceDate: refDate, calendar: cal)
+    checkEqual(adv.allTimeCellularBytes, 2_000_000_000, "All time cellular 2 GB")
+    checkEqual(adv.allTimeWifiBytes, 4_000_000_000, "All time wifi 4 GB")
+    checkEqual(adv.allTimeWifiSharePercent, 67, "67% Wi-Fi share")
+    checkEqual(adv.peakHourLabel, "14:00", "Peak hour is 14:00")
+    checkEqual(adv.timeOfDayBuckets[2].totalBytes, 6_000_000_000, "Afternoon bucket holds all 6 GB")
+    checkEqual(adv.dailyHistory.count, 4, "4 daily history entries")
+}
+
+private func testBackupCodecAndSettingsMigration() {
+    let cal = utcCalendar()
+    var state = PersistedUsageState.empty
+    state.settings.carrierName = "Test Carrier"
+    state.settings.planLimitGB = 0 // Unlimited
+    state.settings.themeStyle = .ocean
+    state.settings.appearanceMode = .dark
+    state.lastBootTimestamp = 1_700_000_000
+    state.lastInterfaceCounters["en0"] = StoredCounter(kind: .wifi, rxBytes: 1234, txBytes: 5678)
+    state.hourlyBuckets = [
+        HourlyBucket(hourStartTimestamp: makeDate(2026, 3, 2, 10, 0).timeIntervalSince1970, cellularBytes: 100_000_000, wifiBytes: 200_000_000)
+    ]
+
+    do {
+        let encoded = try BackupCodec.encodeJSON(state: state, at: makeDate(2026, 3, 3, 0, 0))
+        let restored = try BackupCodec.decodeJSON(from: encoded)
+        checkEqual(restored.settings.carrierName, "Test Carrier", "Restored carrier name")
+        checkEqual(restored.settings.themeStyle, .ocean, "Restored theme style")
+        checkEqual(restored.settings.appearanceMode, .dark, "Restored appearance mode")
+        checkEqual(restored.hourlyBuckets.count, 1, "Restored hourly buckets")
+        check(restored.lastBootTimestamp == nil, "Restore clears device-specific boot timestamp")
+        check(restored.lastInterfaceCounters.isEmpty, "Restore clears device-specific interface counters")
+    } catch {
+        check(false, "Backup round-trip threw error: \(error)")
+    }
+
+    let csv = BackupCodec.exportCSV(state: state, calendar: cal)
+    check(csv.contains("2026-03-02,100000000,200000000,300000000"), "CSV includes expected daily row")
+
+    // Legacy v1 PlanSettings JSON without new appearance/theme/notifications fields
+    let legacyJSON = """
+    {"carrierName":"Legacy","planLimitGB":15.0,"resetDay":5,"manualCellularOffsetBytes":0}
+    """.data(using: .utf8)!
+    if let decodedLegacy = try? JSONDecoder().decode(PlanSettings.self, from: legacyJSON) {
+        checkEqual(decodedLegacy.carrierName, "Legacy", "Legacy PlanSettings decoded")
+        checkEqual(decodedLegacy.appearanceMode, .system, "Legacy defaults appearanceMode to .system")
+        checkEqual(decodedLegacy.themeStyle, .classic, "Legacy defaults themeStyle to .classic")
+    } else {
+        check(false, "Failed to decode legacy PlanSettings JSON")
+    }
+}
+
 @main
 struct CoreTestRunner {
     static func main() {
@@ -191,6 +280,8 @@ struct CoreTestRunner {
         testBillingCycle()
         testDeltaAccumulatorBaselineWrapRebootAndGap()
         testUsageAnalyticsAndForecast()
+        testProjectionsAndAdvancedAnalytics()
+        testBackupCodecAndSettingsMigration()
 
         if failureCount > 0 {
             fputs("FAILED: \(failureCount) assertion(s)\n", stderr)

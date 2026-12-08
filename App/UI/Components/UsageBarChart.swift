@@ -4,6 +4,7 @@ struct UsageBarChart: View {
     let bars: [UsageBarItem]
     let filter: UsageFilter
     @Binding var selectedBarId: Int?
+    @Environment(\.datalyPalette) private var palette
 
     var body: some View {
         GeometryReader { geo in
@@ -11,7 +12,7 @@ struct UsageBarChart: View {
             let height = geo.size.height
             let rightAxisWidth: CGFloat = 56
             let plotWidth = max(40, width - rightAxisWidth)
-            let topPadding: CGFloat = 58 // room for floating callout badge
+            let topPadding: CGFloat = 58
             let bottomPadding: CGFloat = 22
             let plotHeight = max(40, height - topPadding - bottomPadding)
 
@@ -25,7 +26,6 @@ struct UsageBarChart: View {
             let barWidth = max(3, min(14, slotWidth * 0.62))
 
             ZStack(alignment: .topLeading) {
-                // Horizontal dashed gridlines & right-aligned scale labels
                 ForEach(scale.ticks, id: \.self) { tick in
                     let y = yPos(bytes: tick, ceiling: ceiling, topPadding: topPadding, plotHeight: plotHeight)
                     Path { path in
@@ -33,24 +33,22 @@ struct UsageBarChart: View {
                         path.addLine(to: CGPoint(x: plotWidth, y: y))
                     }
                     .stroke(style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                    .foregroundColor(DatalyTheme.gridLine)
+                    .foregroundColor(palette.gridLine)
 
                     Text(DataUnits.format(tick).combined)
                         .font(.system(size: 11, weight: .medium, design: .rounded))
-                        .foregroundColor(DatalyTheme.secondaryText)
+                        .foregroundColor(palette.secondaryText)
                         .frame(width: rightAxisWidth - 6, alignment: .trailing)
                         .position(x: plotWidth + (rightAxisWidth / 2), y: y)
                 }
 
-                // Baseline 0 line
                 let zeroY = topPadding + plotHeight
                 Path { path in
                     path.move(to: CGPoint(x: 0, y: zeroY))
                     path.addLine(to: CGPoint(x: plotWidth, y: zeroY))
                 }
-                .stroke(DatalyTheme.gridLine, lineWidth: 1)
+                .stroke(palette.gridLine, lineWidth: 1)
 
-                // Vertical dotted crosshair & floating callout card for selected bar
                 if let active = activeBar, let idx = bars.firstIndex(where: { $0.id == active.id }) {
                     let centerX = (CGFloat(idx) + 0.5) * slotWidth
                     let barTopY = yPos(
@@ -65,7 +63,7 @@ struct UsageBarChart: View {
                         path.addLine(to: CGPoint(x: centerX, y: barTopY))
                     }
                     .stroke(style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
-                    .foregroundColor(DatalyTheme.secondaryText.opacity(0.6))
+                    .foregroundColor(palette.secondaryText.opacity(0.6))
 
                     calloutBadge(for: active)
                         .position(
@@ -74,7 +72,6 @@ struct UsageBarChart: View {
                         )
                 }
 
-                // Bars
                 HStack(alignment: .bottom, spacing: 0) {
                     ForEach(bars) { bar in
                         let isSelected = activeBar?.id == bar.id
@@ -96,7 +93,7 @@ struct UsageBarChart: View {
                                 if !bar.shortLabel.isEmpty {
                                     Text(bar.shortLabel)
                                         .font(.system(size: 10, weight: .medium, design: .rounded))
-                                        .foregroundColor(DatalyTheme.secondaryText)
+                                        .foregroundColor(palette.secondaryText)
                                         .fixedSize()
                                         .offset(y: 16)
                                 }
@@ -128,18 +125,18 @@ struct UsageBarChart: View {
         let total = bar.bytes(for: filter)
         if total == 0 {
             RoundedRectangle(cornerRadius: 2)
-                .fill(DatalyTheme.trackBackground)
+                .fill(palette.trackBackground)
                 .frame(width: barWidth, height: 3)
         } else {
             let totalH = max(4, CGFloat(Double(total) / Double(ceiling)) * plotHeight)
             switch filter {
             case .wifi:
                 RoundedRectangle(cornerRadius: min(4, barWidth / 2))
-                    .fill(DatalyTheme.wifiBlue)
+                    .fill(palette.wifiAccent)
                     .frame(width: barWidth, height: totalH)
             case .cellular:
                 RoundedRectangle(cornerRadius: min(4, barWidth / 2))
-                    .fill(DatalyTheme.cellularGreen)
+                    .fill(palette.cellularAccent)
                     .frame(width: barWidth, height: totalH)
             case .all:
                 let cellH = bar.cellularBytes > 0
@@ -149,12 +146,12 @@ struct UsageBarChart: View {
                 VStack(spacing: 0) {
                     if wifiH > 0 {
                         Rectangle()
-                            .fill(DatalyTheme.wifiBlue)
+                            .fill(palette.wifiAccent)
                             .frame(width: barWidth, height: wifiH)
                     }
                     if cellH > 0 {
                         Rectangle()
-                            .fill(DatalyTheme.cellularGreen)
+                            .fill(palette.cellularAccent)
                             .frame(width: barWidth, height: cellH)
                     }
                 }
@@ -170,25 +167,25 @@ struct UsageBarChart: View {
             HStack(alignment: .firstTextBaseline, spacing: 2) {
                 Text(formatted.number)
                     .font(.system(size: 14, weight: .bold, design: .rounded))
-                    .foregroundColor(DatalyTheme.primaryText)
+                    .foregroundColor(palette.primaryText)
                 Text(formatted.unit)
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .foregroundColor(DatalyTheme.primaryText)
+                    .foregroundColor(palette.primaryText)
             }
             Text(bar.label + (bar.hasCatchUpGap ? " · gap" : ""))
                 .font(.system(size: 10, weight: .medium, design: .rounded))
-                .foregroundColor(DatalyTheme.secondaryText)
+                .foregroundColor(palette.secondaryText)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(DatalyTheme.background)
+                .fill(palette.background)
                 .shadow(color: Color.black.opacity(0.08), radius: 6, x: 0, y: 2)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(DatalyTheme.gridLine, lineWidth: 1)
+                .stroke(palette.gridLine, lineWidth: 1)
         )
     }
 

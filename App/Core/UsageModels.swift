@@ -26,8 +26,104 @@ public enum UsageRange: String, CaseIterable {
     public var title: String {
         switch self {
         case .today: return "Today"
-        case .thisMonth: return "This Month"
+        case .thisMonth: return "Month"
         }
+    }
+}
+
+public enum ChartDisplayStyle: String, CaseIterable {
+    case graph
+    case bars
+
+    public var title: String {
+        switch self {
+        case .graph: return "Graph"
+        case .bars: return "Bars"
+        }
+    }
+}
+
+public enum AppearanceMode: String, Codable, CaseIterable {
+    case system
+    case light
+    case dark
+
+    public var title: String {
+        switch self {
+        case .system: return "System"
+        case .light: return "Light"
+        case .dark: return "Dark"
+        }
+    }
+}
+
+public enum AppThemeStyle: String, Codable, CaseIterable {
+    case classic
+    case ocean
+    case sunset
+    case violet
+
+    public var title: String {
+        switch self {
+        case .classic: return "Classic"
+        case .ocean: return "Ocean Teal"
+        case .sunset: return "Sunset Coral"
+        case .violet: return "Midnight Violet"
+        }
+    }
+}
+
+public struct NotificationPreferences: Codable, Equatable {
+    public var enabled: Bool
+    public var threshold80Enabled: Bool
+    public var threshold90Enabled: Bool
+    public var threshold100Enabled: Bool
+    public var paceAlertEnabled: Bool
+    public var dailyCellularLimitGB: Double
+    public var lastNotifiedCycleStartTimestamp: TimeInterval?
+    public var notifiedMilestones: [String]
+
+    public static let `default` = NotificationPreferences(
+        enabled: false,
+        threshold80Enabled: true,
+        threshold90Enabled: true,
+        threshold100Enabled: true,
+        paceAlertEnabled: true,
+        dailyCellularLimitGB: 0,
+        lastNotifiedCycleStartTimestamp: nil,
+        notifiedMilestones: []
+    )
+
+    public init(
+        enabled: Bool = false,
+        threshold80Enabled: Bool = true,
+        threshold90Enabled: Bool = true,
+        threshold100Enabled: Bool = true,
+        paceAlertEnabled: Bool = true,
+        dailyCellularLimitGB: Double = 0,
+        lastNotifiedCycleStartTimestamp: TimeInterval? = nil,
+        notifiedMilestones: [String] = []
+    ) {
+        self.enabled = enabled
+        self.threshold80Enabled = threshold80Enabled
+        self.threshold90Enabled = threshold90Enabled
+        self.threshold100Enabled = threshold100Enabled
+        self.paceAlertEnabled = paceAlertEnabled
+        self.dailyCellularLimitGB = dailyCellularLimitGB
+        self.lastNotifiedCycleStartTimestamp = lastNotifiedCycleStartTimestamp
+        self.notifiedMilestones = notifiedMilestones
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        threshold80Enabled = try c.decodeIfPresent(Bool.self, forKey: .threshold80Enabled) ?? true
+        threshold90Enabled = try c.decodeIfPresent(Bool.self, forKey: .threshold90Enabled) ?? true
+        threshold100Enabled = try c.decodeIfPresent(Bool.self, forKey: .threshold100Enabled) ?? true
+        paceAlertEnabled = try c.decodeIfPresent(Bool.self, forKey: .paceAlertEnabled) ?? true
+        dailyCellularLimitGB = try c.decodeIfPresent(Double.self, forKey: .dailyCellularLimitGB) ?? 0
+        lastNotifiedCycleStartTimestamp = try c.decodeIfPresent(TimeInterval.self, forKey: .lastNotifiedCycleStartTimestamp)
+        notifiedMilestones = try c.decodeIfPresent([String].self, forKey: .notifiedMilestones) ?? []
     }
 }
 
@@ -106,13 +202,19 @@ public struct PlanSettings: Codable, Equatable {
     public var resetDay: Int
     public var manualCellularOffsetBytes: UInt64
     public var manualOffsetCycleStartTimestamp: TimeInterval?
+    public var appearanceMode: AppearanceMode
+    public var themeStyle: AppThemeStyle
+    public var notifications: NotificationPreferences
 
     public static let `default` = PlanSettings(
         carrierName: "Mobile Plan",
         planLimitGB: 20.0,
         resetDay: 1,
         manualCellularOffsetBytes: 0,
-        manualOffsetCycleStartTimestamp: nil
+        manualOffsetCycleStartTimestamp: nil,
+        appearanceMode: .system,
+        themeStyle: .classic,
+        notifications: .default
     )
 
     public var planLimitBytes: UInt64 {
@@ -125,13 +227,31 @@ public struct PlanSettings: Codable, Equatable {
         planLimitGB: Double,
         resetDay: Int,
         manualCellularOffsetBytes: UInt64 = 0,
-        manualOffsetCycleStartTimestamp: TimeInterval? = nil
+        manualOffsetCycleStartTimestamp: TimeInterval? = nil,
+        appearanceMode: AppearanceMode = .system,
+        themeStyle: AppThemeStyle = .classic,
+        notifications: NotificationPreferences = .default
     ) {
         self.carrierName = carrierName
         self.planLimitGB = planLimitGB
         self.resetDay = resetDay
         self.manualCellularOffsetBytes = manualCellularOffsetBytes
         self.manualOffsetCycleStartTimestamp = manualOffsetCycleStartTimestamp
+        self.appearanceMode = appearanceMode
+        self.themeStyle = themeStyle
+        self.notifications = notifications
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        carrierName = try c.decodeIfPresent(String.self, forKey: .carrierName) ?? "Mobile Plan"
+        planLimitGB = try c.decodeIfPresent(Double.self, forKey: .planLimitGB) ?? 20.0
+        resetDay = try c.decodeIfPresent(Int.self, forKey: .resetDay) ?? 1
+        manualCellularOffsetBytes = try c.decodeIfPresent(UInt64.self, forKey: .manualCellularOffsetBytes) ?? 0
+        manualOffsetCycleStartTimestamp = try c.decodeIfPresent(TimeInterval.self, forKey: .manualOffsetCycleStartTimestamp)
+        appearanceMode = try c.decodeIfPresent(AppearanceMode.self, forKey: .appearanceMode) ?? .system
+        themeStyle = try c.decodeIfPresent(AppThemeStyle.self, forKey: .themeStyle) ?? .classic
+        notifications = try c.decodeIfPresent(NotificationPreferences.self, forKey: .notifications) ?? .default
     }
 }
 
